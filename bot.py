@@ -277,7 +277,7 @@ class QureoClient:
 
     def login(self, student_id, password):
         r = self.session.post(self.LOGIN, data=json.dumps({"student_id": student_id, "password": password}),
-                              allow_redirects=False, timeout=TIMEOUT)
+                              allow_redirects=True, timeout=TIMEOUT)
         if r.status_code not in (200, 302):
             raise RuntimeError(f"فشل تسجيل الدخول ({r.status_code})")
         u = self.session.get(self.USERINFO, timeout=TIMEOUT)

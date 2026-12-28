@@ -30,6 +30,14 @@ TIMEOUT  = 25
 
 SPEED = {"factor": 5.0}
 
+# ==================== البروكسي المصري ====================
+PROXIES = [
+    "http://41.178.6.36:3130",
+    "http://45.240.232.61:8080",
+    "http://84.36.141.180:1976",
+    "http://197.44.1.1:8080",
+]
+
 logging.basicConfig(format="%(asctime)s | %(levelname)s | %(message)s", level=logging.INFO)
 log = logging.getLogger("qureo")
 
@@ -46,6 +54,21 @@ def bar(pct: int) -> str:
     pct = max(0, min(100, int(pct)))
     filled = pct // 10
     return "█" * filled + "░" * (10 - filled)
+
+def pick_proxy(session, label=""):
+    """يجرب البروكسيات ويرجع أول واحد شغال"""
+    for p in PROXIES:
+        try:
+            test = session.get("https://api.ipify.org",
+                               proxies={"http": p, "https": p}, timeout=8)
+            if test.status_code == 200:
+                session.proxies = {"http": p, "https": p}
+                print(f"✅ {label} proxy: {p}", flush=True)
+                return p
+        except Exception:
+            continue
+    print(f"⚠️ {label}: مفيش بروكسي شغال", flush=True)
+    return None
 
 class ProgressState:
     def __init__(self, label: str, code: str):
@@ -272,6 +295,7 @@ class QureoClient:
             "referer": "https://me-portal.qureo.education/login",
             "accept-language": "en-US,en;q=0.9,ar;q=0.8"
         })
+        pick_proxy(self.session, "Qureo")
         self.userinfo = {}
         self.courses = []
 
@@ -453,6 +477,7 @@ class SPXClient:
             "Referer": f"{self.ORIGIN}/login",
             "Accept-Language": "en-US,en;q=0.9,ar;q=0.8"
         })
+        pick_proxy(self.session, "SPX")
         self.subjects = []
 
     def login(self, login_id, password):

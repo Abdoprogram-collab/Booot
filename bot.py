@@ -26,7 +26,7 @@ DEFAULT_PLATFORM_LIMIT = 1
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH  = str(BASE_DIR / "qureo_bot.db")
-TIMEOUT  = 25
+TIMEOUT  = 69
 
 SPEED = {"factor": 5.0}
 

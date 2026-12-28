@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-import asyncio, csv, io, json, logging, os, secrets, sqlite3, string, sys, threading, time
+import asyncio, csv, html, io, json, logging, os, secrets, sqlite3, string, sys, threading, time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -32,6 +32,7 @@ SPEED = {"factor": 5.0}
 
 # ==================== البروكسي المصري ====================
 PROXIES = [
+    "http://156.200.110.114:1981",
     "http://41.178.6.36:3130",
     "http://45.240.232.61:8080",
     "http://84.36.141.180:1976",
@@ -56,7 +57,7 @@ def bar(pct: int) -> str:
     return "█" * filled + "░" * (10 - filled)
 
 def pick_proxy(session, label=""):
-    """يجرب البروكسيات ويرجع أول واحد شغال"""
+    """يجرب البروكسيات المخزنة في القائمة ويرجع أول واحد شغال"""
     for p in PROXIES:
         try:
             test = session.get("https://api.ipify.org",
@@ -279,6 +280,13 @@ def stats():
 def user_ids():
     with _conn() as c: return [r["user_id"] for r in c.execute("SELECT user_id FROM users WHERE is_banned=0")]
 
+# ==================== إعدادات البروكسي (من الأدمن) ====================
+def get_saved_proxy():
+    return get_setting("proxy", "")
+
+def set_saved_proxy(proxy_url):
+    set_setting("proxy", proxy_url or "")
+
 # ==================== Qureo API ====================
 class QureoClient:
     BASE = "https://me-tp.qureo.education/api/study"
@@ -295,7 +303,12 @@ class QureoClient:
             "referer": "https://me-portal.qureo.education/login",
             "accept-language": "en-US,en;q=0.9,ar;q=0.8"
         })
-        pick_proxy(self.session, "Qureo")
+        saved = get_saved_proxy()
+        if saved:
+            self.session.proxies = {"http": saved, "https": saved}
+            print(f"✅ Using saved proxy: {saved}", flush=True)
+        else:
+            pick_proxy(self.session, "Qureo")
         self.userinfo = {}
         self.courses = []
 
@@ -477,7 +490,12 @@ class SPXClient:
             "Referer": f"{self.ORIGIN}/login",
             "Accept-Language": "en-US,en;q=0.9,ar;q=0.8"
         })
-        pick_proxy(self.session, "SPX")
+        saved = get_saved_proxy()
+        if saved:
+            self.session.proxies = {"http": saved, "https": saved}
+            print(f"✅ Using saved proxy: {saved}", flush=True)
+        else:
+            pick_proxy(self.session, "SPX")
         self.subjects = []
 
     def login(self, login_id, password):
@@ -693,6 +711,7 @@ def admin_kb():
         [InlineKeyboardButton("📜 السجل", callback_data="adm:logs"), InlineKeyboardButton("👤 سجل المستخدمين", callback_data="adm:user_logs")],
         [InlineKeyboardButton("⚙️ الإعدادات", callback_data="adm:settings"), InlineKeyboardButton("💾 نسخة", callback_data="adm:backup")],
         [InlineKeyboardButton("📤 تصدير", callback_data="adm:export"), InlineKeyboardButton("🛡️ الأدمنز", callback_data="adm:admins")],
+        [InlineKeyboardButton("🌐 إعدادات البروكسي", callback_data="adm:proxy")],  # <-- الزرار الجديد
         [InlineKeyboardButton("🎁 العروض", callback_data="adm:offers"), InlineKeyboardButton("🔧 فحص النظام", callback_data="adm:check")],
         [InlineKeyboardButton("🔴 إغلاق", callback_data="adm:close")],
     ])
@@ -733,7 +752,6 @@ EXHAUSTED_TEXT = ("⚠️ عذراً يا صديقي!\n\nلقد استنفدت �
                   "🐍 بايثون (Qureo): 50 ج\n💰 الثقافة المالية (SPX): 50 ج\n☕ جافا سكريبت (Qureo): 50 ج\n\n"
                   "🔥 عرض خاص: جافا + الثقافة + بايثون معاً بـ 100 ج فقط!\n━━━━━━━━━━━━━━━━━━━━\n"
                   "👇 اضغط على زر OWNER أدناه للتواصل مع المالك وتفعيل حسابك:")
-
 # ==================== الأوامر ====================
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
@@ -969,6 +987,41 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data == "adm:addadmin":
         context.user_data["adm_await"] = "addadmin"
         await q.edit_message_text("أرسل الآيدي:", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("رجوع", callback_data="adm:back")]]))
+
+    # ==================== البروكسي (الأدمن) ====================
+    elif data == "adm:proxy":
+        cur = get_saved_proxy() or "مفيش (اتصال مباشر)"
+        await q.edit_message_text(
+            f"🌐 <b>إعدادات البروكسي</b>\n\n"
+            f"الحالي: <code>{html.escape(cur)}</code>\n\nاختر عملية:",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("➕ إضافة بروكسي جديد", callback_data="adm:proxy_set")],
+                [InlineKeyboardButton("🧪 تجربة البروكسيات المخزنة", callback_data="adm:proxy_test")],
+                [InlineKeyboardButton("🗑️ مسح البروكسي", callback_data="adm:proxy_clear")],
+                [InlineKeyboardButton("🔙 رجوع", callback_data="adm:back")],
+            ])
+        )
+    elif data == "adm:proxy_set":
+        context.user_data["adm_await"] = "proxy"
+        await q.edit_message_text("أرسل البروكسي بالشكل ده:\n<code>http://ip:port</code>", parse_mode="HTML")
+    elif data == "adm:proxy_clear":
+        set_saved_proxy("")
+        await q.edit_message_text("✅ تم مسح البروكسي (اتصال مباشر).", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("رجوع", callback_data="adm:proxy")]]))
+    elif data == "adm:proxy_test":
+        await q.edit_message_text("🧪 جاري تجربة البروكسيات المخزنة...")
+        res = []
+        for p in PROXIES:
+            try:
+                r = requests.get("https://api.ipify.org", proxies={"http": p, "https": p}, timeout=8)
+                if r.status_code == 200:
+                    res.append(f"✅ {p} (IP: {r.text})")
+                else:
+                    res.append(f"❌ {p} ({r.status_code})")
+            except Exception:
+                res.append(f"❌ {p} (فشل)")
+        await q.edit_message_text("نتيجة التجربة:\n" + "\n".join(res), reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("رجوع", callback_data="adm:proxy")]]))
+
     elif data == "adm:offers":
         await q.edit_message_text("🎁 الأسعار:\n🐍 بايثون: 50 ج\n💰 SPX: 50 ج\n☕ جافا: 50 ج\n🔥 عرض: 100 ج للكل!",
                                   reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("رجوع", callback_data="adm:back")]]))
@@ -1004,6 +1057,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 add_admin(int(text))
                 await update.message.reply_text("✅ تم.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("رجوع", callback_data="adm:back")]]))
             except: await update.message.reply_text("❌ آيدي خطأ.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("رجوع", callback_data="adm:back")]]))
+        elif adm_wait == "proxy":
+            set_saved_proxy(text)
+            await update.message.reply_text(f"✅ تم حفظ البروكسي: <code>{html.escape(text)}</code>", parse_mode="HTML", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("رجوع", callback_data="adm:proxy")]]))
         elif adm_wait.startswith("msg:"):
             try:
                 t_id = int(adm_wait.split(":")[1])
